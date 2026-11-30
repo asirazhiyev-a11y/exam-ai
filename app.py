@@ -105,43 +105,44 @@ st.set_page_config(
     page_icon="🎓",
     layout="wide"
 )
+
 st.markdown("""
 <style>
+
+/* Основной фон */
 .stApp {
     background-color: #F5F7FC;
 }
 
+/* Основная ширина */
 .block-container {
     max-width: 1100px;
     padding-top: 2rem;
     padding-bottom: 3rem;
 }
 
-h1 {
-    color: #172554;
-    font-weight: 800;
-}
-
-h2, h3 {
-    color: #243B65;
+/* Заголовки */
+h1, h2, h3 {
+    color: #172554 !important;
     font-weight: 700;
 }
 
-.stButton > button {
-    background-color: #5145CD;
-    color: white;
-    border: none;
+h1 {
+    font-size: 32px;
+}
+
+/* Кнопки */
+.stButton > button,
+[data-testid="stDownloadButton"] button {
+    background-color: #5145CD !important;
+    color: white !important;
+    border: none !important;
     border-radius: 10px;
     padding: 10px 20px;
     font-weight: 600;
 }
 
-.stButton > button:hover {
-    background-color: #4035AE;
-    color: white;
-    border: none;
-}
-
+/* Область загрузки */
 [data-testid="stFileUploader"] {
     background-color: white;
     border: 1px dashed #8B8FE8;
@@ -149,6 +150,7 @@ h2, h3 {
     padding: 18px;
 }
 
+/* Карточки результатов */
 [data-testid="stMetric"] {
     background-color: white;
     padding: 18px;
@@ -156,9 +158,70 @@ h2, h3 {
     border: 1px solid #E5E7EB;
 }
 
+/* Читаемость */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+label {
+    color: #1F2937 !important;
+}
+
 hr {
     border-color: #E1E5EF;
 }
+
+/* Мобильная версия */
+@media (max-width: 768px) {
+
+    .block-container {
+        padding: 16px 12px 24px !important;
+        max-width: 100% !important;
+    }
+
+    h1 {
+        font-size: 27px !important;
+        line-height: 1.2 !important;
+    }
+
+    h2 {
+        font-size: 22px !important;
+    }
+
+    h3 {
+        font-size: 18px !important;
+    }
+
+    [data-testid="stHorizontalBlock"] {
+        flex-direction: column !important;
+        gap: 12px !important;
+    }
+
+    [data-testid="column"] {
+        width: 100% !important;
+        flex: 1 1 100% !important;
+    }
+
+    [data-testid="stButton"] button,
+    [data-testid="stDownloadButton"] button {
+        width: 100% !important;
+        min-height: 46px !important;
+        white-space: normal !important;
+        font-size: 16px !important;
+    }
+
+    [data-testid="stFileUploader"] {
+        padding: 10px !important;
+    }
+
+    [data-testid="stMetric"] {
+        padding: 12px !important;
+    }
+
+    div[role="radiogroup"] label {
+        padding: 8px !important;
+        margin-bottom: 6px !important;
+    }
+}
+
 </style>
 """, unsafe_allow_html=True)
 st.title("🎓 EXAM.AI")
