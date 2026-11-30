@@ -23,10 +23,14 @@ if not api_key:
     except Exception:
         api_key = None
 def create_result_pdf(questions, score):
-    font_path = r"C:\Windows\Fonts\arial.ttf"
+    font_path = os.path.join(
+    os.path.dirname(__file__),
+    "assets",
+    "DejaVuSans.ttf"
+)
 
     if not os.path.exists(font_path):
-        raise FileNotFoundError("Не найден шрифт Arial в Windows.")
+        raise FileNotFoundError("Не найден DejaVuSans.ttf в папке assets.")
 
     if "ExamArial" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(
