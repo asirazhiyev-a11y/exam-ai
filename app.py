@@ -327,6 +327,127 @@ st.markdown(
         }
         [data-testid="stMetric"] { padding: 13px !important; }
     }
+
+
+    /* ===== RESULTS DASHBOARD ===== */
+    .results-panel {
+        margin: 10px 0 24px;
+        padding: 26px;
+        border: 1px solid rgba(167, 139, 250, 0.25);
+        border-radius: 22px;
+        background:
+            radial-gradient(circle at 88% 8%, rgba(139, 92, 246, 0.22), transparent 32%),
+            linear-gradient(135deg, #1B2540 0%, #121A2D 78%);
+        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.18);
+    }
+    .results-overline {
+        color: #B9A6FF;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        margin-bottom: 18px;
+    }
+    .results-main {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+    }
+    .score-ring {
+        width: 126px;
+        height: 126px;
+        min-width: 126px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: conic-gradient(#A78BFA var(--score-progress), #34405E 0);
+        box-shadow: 0 0 32px rgba(139, 92, 246, 0.16);
+    }
+    .score-ring-center {
+        width: 104px;
+        height: 104px;
+        border-radius: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #11182B;
+    }
+    .score-number {
+        color: #FFFFFF;
+        font-size: 31px;
+        line-height: 1;
+        font-weight: 850;
+    }
+    .score-caption {
+        color: #C5CEE0;
+        font-size: 11px;
+        margin-top: 6px;
+    }
+    .results-copy { min-width: 0; }
+    .results-ratio {
+        color: #FFFFFF;
+        font-size: 34px;
+        line-height: 1.15;
+        font-weight: 800;
+        letter-spacing: -1px;
+    }
+    .results-ratio span {
+        color: #AEB9D0;
+        font-size: 19px;
+        font-weight: 600;
+    }
+    .results-status {
+        color: #E7E9F3;
+        font-size: 15px;
+        line-height: 1.55;
+        margin-top: 8px;
+    }
+    .results-stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 24px;
+    }
+    .result-stat {
+        padding: 15px 17px;
+        border: 1px solid #34405E;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.045);
+    }
+    .result-stat-value {
+        color: #FFFFFF;
+        font-size: 24px;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+    .result-stat-label {
+        color: #BFC9DC;
+        font-size: 12px;
+        margin-top: 5px;
+    }
+    .recommendation-heading {
+        margin: 20px 0 10px;
+        color: #D9CCFF;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 1.1px;
+        text-transform: uppercase;
+    }
+    @media (max-width: 768px) {
+        .results-panel { padding: 19px 16px; border-radius: 18px; }
+        .results-main { align-items: flex-start; gap: 15px; }
+        .score-ring { width: 98px; height: 98px; min-width: 98px; }
+        .score-ring-center { width: 80px; height: 80px; }
+        .score-number { font-size: 25px; }
+        .results-ratio { font-size: 27px; }
+        .results-status { font-size: 13px; }
+        .results-stats { gap: 9px; margin-top: 18px; }
+        .result-stat { padding: 12px; }
+        .result-stat-value { font-size: 21px; }
+    }
+
     </style>
     """,
     unsafe_allow_html=True,
@@ -385,10 +506,14 @@ def read_docx(file_bytes):
     return "\n".join(paragraphs)
 
 
-def validate_questions(raw_questions):
+def validate_questions(raw_questions, expected_count):
     """Validate Gemini output before putting it into Streamlit session state."""
-    if not isinstance(raw_questions, list) or len(raw_questions) != 10:
-        raise ValueError("ИИ должен вернуть ровно 10 вопросов.")
+    if not isinstance(raw_questions, list) or len(raw_questions) != expected_count:
+        actual_count = len(raw_questions) if isinstance(raw_questions, list) else 0
+        raise ValueError(
+            f"ИИ должен вернуть ровно {expected_count} вопросов, "
+            f"но вернул {actual_count}. Попробуйте создать тест ещё раз."
+        )
 
     validated = []
     for number, question in enumerate(raw_questions, start=1):
@@ -456,26 +581,104 @@ if uploaded_file is not None:
             with st.expander("Посмотреть текст документа"):
                 st.text(material_text[:10000])
 
-            st.subheader("🤖 Генерация теста с помощью ИИ")
+            st.subheader("🤖 Настройка теста")
+            st.caption(
+                "Выберите количество вопросов, уровень сложности и тип заданий. "
+                "По умолчанию установлен смешанный тест из 20 вопросов."
+            )
+
+            settings_col1, settings_col2, settings_col3 = st.columns(3)
+            with settings_col1:
+                question_count = st.selectbox(
+                    "Количество вопросов",
+                    options=[5, 10, 20, 30],
+                    index=2,
+                    format_func=lambda value: f"{value} вопросов",
+                    key="quiz_question_count",
+                )
+            with settings_col2:
+                difficulty = st.selectbox(
+                    "Уровень сложности",
+                    options=["Все уровни", "Лёгкий", "Средний", "Сложный"],
+                    index=0,
+                    key="quiz_difficulty",
+                )
+            with settings_col3:
+                quiz_type = st.selectbox(
+                    "Тип теста",
+                    options=["Смешанный", "Теоретический", "Практический"],
+                    index=0,
+                    key="quiz_type",
+                )
+
+            difficulty_instructions = {
+                "Все уровни": (
+                    "Смешай вопросы базового, среднего и повышенного уровня. "
+                    "Постепенно увеличивай сложность, не делай вопросы с подвохом."
+                ),
+                "Лёгкий": (
+                    "Проверяй базовые понятия, определения и прямое понимание материала. "
+                    "Не используй многошаговые рассуждения."
+                ),
+                "Средний": (
+                    "Проверяй понимание связей между понятиями и умение применять "
+                    "изученное в типичных ситуациях."
+                ),
+                "Сложный": (
+                    "Создавай более глубокие вопросы на анализ, сравнение и применение "
+                    "нескольких идей из материала. Не добавляй сведения извне."
+                ),
+            }
+            type_instructions = {
+                "Смешанный": (
+                    "Сочетай теоретические вопросы и практические задания/ситуации "
+                    "в соответствии с тем, что действительно содержится в материале."
+                ),
+                "Теоретический": (
+                    "Сосредоточься на понятиях, определениях, принципах, свойствах "
+                    "и связях между темами."
+                ),
+                "Практический": (
+                    "Сосредоточься на применении материала в конкретных ситуациях. "
+                    "Используй расчёты только тогда, когда методы и исходные данные "
+                    "прямо представлены в учебном материале."
+                ),
+            }
+
             generate_clicked = st.button(
-                "Создать тест с помощью ИИ",
+                "✨ Создать тест с помощью ИИ",
                 disabled=not bool(api_key),
                 use_container_width=True,
             )
 
             if generate_clicked:
-                with st.spinner("Gemini анализирует ваш материал и создаёт вопросы..."):
+                with st.spinner(
+                    f"Gemini создаёт тест из {question_count} вопросов..."
+                ):
                     try:
                         prompt = f"""
-Проанализируй учебный материал и создай ровно 10 тестовых вопросов.
+На основе только предоставленного учебного материала создай ровно {question_count} тестовых вопросов.
 
-Требования:
-1. Каждый вопрос должен иметь 4 варианта ответа.
-2. Только один вариант правильный.
-3. Вопросы должны проверять понимание материала.
-4. Добавь краткое объяснение правильного ответа.
+Настройки теста:
+- Количество вопросов: {question_count}.
+- Уровень сложности: {difficulty}.
+- Тип теста: {quiz_type}.
+
+Требования к сложности:
+{difficulty_instructions[difficulty]}
+
+Требования к типу:
+{type_instructions[quiz_type]}
+
+Общие требования:
+1. Каждый вопрос должен иметь ровно 4 варианта ответа.
+2. Только один вариант ответа должен быть правильным.
+3. Не повторяй один и тот же вопрос другими словами.
+4. Добавь краткое и понятное объяснение правильного ответа.
 5. Не используй информацию, которой нет в учебном материале.
-6. Поле correct_answer должно содержать индекс правильного варианта: 0, 1, 2 или 3.
+6. Все вопросы должны быть на русском языке.
+7. Поле correct_answer должно содержать индекс правильного варианта: 0, 1, 2 или 3.
+8. Верни ровно {question_count} вопросов — не больше и не меньше.
 
 Верни только JSON следующей структуры:
 {{
@@ -502,7 +705,9 @@ if uploaded_file is not None:
                             raise ValueError("Gemini вернул пустой ответ.")
 
                         result = json.loads(response.text)
-                        questions = validate_questions(result.get("questions"))
+                        questions = validate_questions(
+                            result.get("questions"), expected_count=question_count
+                        )
 
                         # Clear answers from the previous quiz before replacing it.
                         for state_key in list(st.session_state.keys()):
@@ -510,6 +715,11 @@ if uploaded_file is not None:
                                 del st.session_state[state_key]
 
                         st.session_state["questions"] = questions
+                        st.session_state["quiz_settings"] = {
+                            "question_count": question_count,
+                            "difficulty": difficulty,
+                            "quiz_type": quiz_type,
+                        }
                         st.session_state["show_results"] = False
                         st.session_state.pop("result_data", None)
                         st.success("Тест успешно создан!")
@@ -534,6 +744,7 @@ if st.session_state.get("questions"):
         if st.button("↻ Пройти новый тест", use_container_width=True):
             st.session_state.pop("questions", None)
             st.session_state.pop("result_data", None)
+            st.session_state.pop("quiz_settings", None)
             st.session_state["show_results"] = False
             for state_key in list(st.session_state.keys()):
                 if state_key.startswith("exam_answer_"):
@@ -544,7 +755,13 @@ if st.session_state.get("questions"):
     questions = st.session_state["questions"]
     st.divider()
     st.header("📝 Тест по вашему материалу")
-    st.caption(f"10 вопросов · Выберите один ответ в каждом вопросе.")
+    saved_settings = st.session_state.get("quiz_settings", {})
+    saved_difficulty = saved_settings.get("difficulty", "Все уровни")
+    saved_type = saved_settings.get("quiz_type", "Смешанный")
+    st.caption(
+        f"{len(questions)} вопросов · Сложность: {saved_difficulty} · "
+        f"Тип: {saved_type} · Выберите один ответ в каждом вопросе."
+    )
 
     for index, question in enumerate(questions, start=1):
         with st.container(border=True):
@@ -648,22 +865,57 @@ if st.session_state.get("show_results") and st.session_state.get("result_data"):
     result_data = st.session_state["result_data"]
     questions = st.session_state.get("questions", [])
 
-    st.divider()
-    st.header("📊 Результаты тестирования")
-    metric_col1, metric_col2 = st.columns(2)
-    with metric_col1:
-        st.metric("Ваш результат", f"{result_data['score']} из {result_data['total']}")
-    with metric_col2:
-        st.metric("Правильные ответы", f"{result_data['percentage']}%")
+    score = int(result_data["score"])
+    total = int(result_data["total"])
+    percentage = int(result_data["percentage"])
+    incorrect_count = max(total - score, 0)
 
-    st.progress(result_data["percentage"] / 100)
+    if percentage >= 90:
+        result_message = "Превосходно! Ты отлично освоил материал."
+    elif percentage >= 70:
+        result_message = "Хороший результат! Осталось закрепить отдельные темы."
+    elif percentage >= 50:
+        result_message = "Неплохое начало. Повтори сложные темы и попробуй ещё раз."
+    else:
+        result_message = "Есть темы, которые стоит повторить. Рекомендации помогут составить план."
+
+    st.divider()
+    st.markdown(
+        f"""
+        <section class="results-panel">
+            <div class="results-overline">Результаты тестирования</div>
+            <div class="results-main">
+                <div class="score-ring" style="--score-progress: {percentage}%">
+                    <div class="score-ring-center">
+                        <div class="score-number">{percentage}%</div>
+                        <div class="score-caption">результат</div>
+                    </div>
+                </div>
+                <div class="results-copy">
+                    <div class="results-ratio">{score}<span> / {total}</span></div>
+                    <div class="results-status">{escape(result_message)}</div>
+                </div>
+            </div>
+            <div class="results-stats">
+                <div class="result-stat">
+                    <div class="result-stat-value" style="color:#76E0B0">{score}</div>
+                    <div class="result-stat-label">Правильных ответов</div>
+                </div>
+                <div class="result-stat">
+                    <div class="result-stat-value" style="color:#FF9AA8">{incorrect_count}</div>
+                    <div class="result-stat-label">Ошибок</div>
+                </div>
+            </div>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
 
     st.subheader("Разбор ответов")
     for index, answer in enumerate(result_data["answers"], start=1):
-        with st.expander(
-            f"{'✅' if answer['is_correct'] else '❌'} Вопрос {index}: "
-            + ("Правильно" if answer["is_correct"] else "Есть ошибка")
-        ):
+        status_text = "Правильно" if answer["is_correct"] else "Нужно повторить"
+        status_icon = "✅" if answer["is_correct"] else "🔎"
+        with st.expander(f"{status_icon} Вопрос {index} · {status_text}"):
             st.write(answer["question"])
             st.write(f"Ваш ответ: {answer['user_answer']}")
             st.write(f"Правильный ответ: {answer['correct_answer']}")
@@ -672,7 +924,10 @@ if st.session_state.get("show_results") and st.session_state.get("result_data"):
     if result_data["all_correct"]:
         st.success("Превосходно! Все ответы правильные. Дополнительное повторение не требуется.")
     elif result_data.get("recommendation"):
-        st.subheader("🧠 Персональные рекомендации")
+        st.markdown(
+            '<div class="recommendation-heading">✦ Персональные рекомендации Gemini</div>',
+            unsafe_allow_html=True,
+        )
         st.markdown(result_data["recommendation"])
     elif result_data.get("recommendation_error"):
         st.warning(
@@ -681,7 +936,7 @@ if st.session_state.get("show_results") and st.session_state.get("result_data"):
         )
 
     try:
-        pdf_bytes = create_result_pdf(questions, result_data["score"])
+        pdf_bytes = create_result_pdf(questions, score)
         st.download_button(
             label="📄 Скачать результаты в PDF",
             data=pdf_bytes,
