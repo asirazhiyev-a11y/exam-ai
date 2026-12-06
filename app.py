@@ -448,6 +448,58 @@ st.markdown(
         .result-stat-value { font-size: 21px; }
     }
 
+
+
+    /* ===== AI FLASHCARDS ===== */
+    .flashcard-shell {
+        min-height: 210px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 30px;
+        margin: 10px 0 14px;
+        border: 1px solid rgba(167, 139, 250, 0.30);
+        border-radius: 22px;
+        background:
+            radial-gradient(circle at 88% 8%, rgba(139, 92, 246, 0.25), transparent 35%),
+            linear-gradient(135deg, #202B49 0%, #151D32 78%);
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.18);
+        text-align: center;
+    }
+    .flashcard-overline {
+        margin-bottom: 16px;
+        color: #BDAAFF;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+    }
+    .flashcard-term {
+        color: #FFFFFF;
+        font-size: clamp(24px, 4vw, 34px);
+        line-height: 1.25;
+        font-weight: 800;
+        overflow-wrap: anywhere;
+    }
+    .flashcard-definition {
+        color: #E0E6F4;
+        font-size: 16px;
+        line-height: 1.75;
+        text-align: left;
+        overflow-wrap: anywhere;
+    }
+    .flashcard-count {
+        color: #BAC5DB;
+        font-size: 13px;
+        text-align: center;
+        margin: 4px 0 12px;
+    }
+    @media (max-width: 768px) {
+        .flashcard-shell { min-height: 180px; padding: 23px 17px; border-radius: 18px; }
+        .flashcard-term { font-size: 25px; }
+        .flashcard-definition { font-size: 14px; line-height: 1.65; }
+    }
+
     </style>
     """,
     unsafe_allow_html=True,
@@ -542,6 +594,31 @@ def validate_questions(raw_questions, expected_count):
                 "correct_answer": correct,
                 "explanation": explanation.strip(),
             }
+        )
+    return validated
+
+
+def validate_flashcards(raw_cards, expected_count):
+    """Validate Gemini flashcards before saving them in session state."""
+    if not isinstance(raw_cards, list) or len(raw_cards) != expected_count:
+        actual_count = len(raw_cards) if isinstance(raw_cards, list) else 0
+        raise ValueError(
+            f"ИИ должен вернуть ровно {expected_count} карточек, "
+            f"но вернул {actual_count}. Попробуйте ещё раз."
+        )
+
+    validated = []
+    for number, card in enumerate(raw_cards, start=1):
+        if not isinstance(card, dict):
+            raise ValueError(f"Карточка {number} имеет неверный формат.")
+        term = card.get("term")
+        definition = card.get("definition")
+        if not isinstance(term, str) or not term.strip():
+            raise ValueError(f"У карточки {number} отсутствует термин.")
+        if not isinstance(definition, str) or not definition.strip():
+            raise ValueError(f"У карточки {number} отсутствует определение.")
+        validated.append(
+            {"term": term.strip(), "definition": definition.strip()}
         )
     return validated
 
@@ -726,6 +803,75 @@ if uploaded_file is not None:
                         st.rerun()
                     except Exception as error:
                         st.error(f"Ошибка генерации теста: {error}")
+
+            with st.expander("🧠 Создать AI-флеш-карточки", expanded=False):
+                st.caption(
+                    "Gemini выделит важные термины и подготовит карточки "
+                    "для повторения только по загруженному материалу."
+                )
+                flashcard_count = st.selectbox(
+                    "Количество карточек",
+                    options=[5, 10, 15, 20],
+                    index=1,
+                    format_func=lambda value: f"{value} карточек",
+                    key="flashcard_count_select",
+                )
+                if st.button(
+                    "✨ Создать флеш-карточки",
+                    key="generate_flashcards_button",
+                    disabled=not bool(api_key),
+                    use_container_width=True,
+                ):
+                    with st.spinner(
+                        f"Gemini создаёт {flashcard_count} карточек..."
+                    ):
+                        try:
+                            flashcard_prompt = f"""
+На основе ТОЛЬКО предоставленного учебного материала создай ровно {flashcard_count} учебных флеш-карточек.
+
+Требования:
+1. На лицевой стороне каждой карточки должен быть короткий термин, понятие, формула или вопрос для запоминания.
+2. На обратной стороне — точное и понятное определение или объяснение.
+3. Используй только сведения из учебного материала. Не добавляй факты извне.
+4. Не повторяй одинаковые и близкие по смыслу карточки.
+5. Пиши на русском языке.
+6. Определения делай краткими, но достаточными для понимания.
+7. Верни ровно {flashcard_count} карточек.
+
+Верни только JSON такой структуры:
+{{
+  "cards": [
+    {{
+      "term": "Термин или вопрос",
+      "definition": "Определение или объяснение"
+    }}
+  ]
+}}
+
+Учебный материал:
+{material_text[:20000]}
+"""
+                            client = genai.Client(api_key=api_key)
+                            flashcard_response = client.models.generate_content(
+                                model="gemini-3.5-flash-lite",
+                                contents=flashcard_prompt,
+                                config={"response_mime_type": "application/json"},
+                            )
+                            if not flashcard_response.text:
+                                raise ValueError("Gemini вернул пустой ответ.")
+                            flashcard_result = json.loads(flashcard_response.text)
+                            flashcards = validate_flashcards(
+                                flashcard_result.get("cards"),
+                                expected_count=flashcard_count,
+                            )
+                            st.session_state["flashcards"] = flashcards
+                            st.session_state["flashcard_source"] = uploaded_file.name
+                            st.session_state["flashcard_index"] = 0
+                            st.session_state["flashcard_revealed"] = False
+                            st.success("Флеш-карточки успешно созданы!")
+                            st.rerun()
+                        except Exception as error:
+                            st.error(f"Не удалось создать флеш-карточки: {error}")
         else:
             st.warning(
                 "В документе не найден извлекаемый текст. "
@@ -733,6 +879,108 @@ if uploaded_file is not None:
             )
     except Exception as error:
         st.error(f"Ошибка обработки документа: {error}")
+
+
+# -----------------------------------------------------------------------------
+# Flashcard study mode
+# -----------------------------------------------------------------------------
+if st.session_state.get("flashcards"):
+    flashcards = st.session_state["flashcards"]
+    flashcard_total = len(flashcards)
+    current_index = min(
+        max(int(st.session_state.get("flashcard_index", 0)), 0),
+        flashcard_total - 1,
+    )
+    current_card = flashcards[current_index]
+    revealed = bool(st.session_state.get("flashcard_revealed", False))
+
+    st.divider()
+    st.header("🧠 AI-флеш-карточки")
+    source_name = st.session_state.get("flashcard_source")
+    if source_name:
+        st.caption(f"Материал: {source_name} · {flashcard_total} карточек")
+
+    st.progress((current_index + 1) / flashcard_total)
+    st.markdown(
+        f'<div class="flashcard-count">КАРТОЧКА {current_index + 1} ИЗ {flashcard_total}</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="flashcard-shell">'
+        '<div class="flashcard-overline">ТЕРМИН / ВОПРОС</div>'
+        f'<div class="flashcard-term">{escape(current_card["term"])}</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    if revealed:
+        definition_html = escape(current_card["definition"]).replace("\n", "<br/>")
+        st.markdown(
+            '<div class="flashcard-shell">'
+            '<div class="flashcard-overline">ОПРЕДЕЛЕНИЕ / ОТВЕТ</div>'
+            f'<div class="flashcard-definition">{definition_html}</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        if st.button(
+            "Скрыть ответ",
+            key="hide_flashcard_answer",
+            use_container_width=True,
+        ):
+            st.session_state["flashcard_revealed"] = False
+            st.rerun()
+    else:
+        if st.button(
+            "Показать определение",
+            key="reveal_flashcard_answer",
+            use_container_width=True,
+        ):
+            st.session_state["flashcard_revealed"] = True
+            st.rerun()
+
+    previous_col, next_col = st.columns(2)
+    with previous_col:
+        if st.button(
+            "← Предыдущая",
+            key="previous_flashcard",
+            disabled=current_index == 0,
+            use_container_width=True,
+        ):
+            st.session_state["flashcard_index"] = current_index - 1
+            st.session_state["flashcard_revealed"] = False
+            st.rerun()
+    with next_col:
+        if st.button(
+            "Следующая →",
+            key="next_flashcard",
+            disabled=current_index >= flashcard_total - 1,
+            use_container_width=True,
+        ):
+            st.session_state["flashcard_index"] = current_index + 1
+            st.session_state["flashcard_revealed"] = False
+            st.rerun()
+
+    utility_col1, utility_col2 = st.columns(2)
+    with utility_col1:
+        if st.button(
+            "Начать сначала",
+            key="restart_flashcards",
+            use_container_width=True,
+        ):
+            st.session_state["flashcard_index"] = 0
+            st.session_state["flashcard_revealed"] = False
+            st.rerun()
+    with utility_col2:
+        if st.button(
+            "Удалить карточки",
+            key="clear_flashcards",
+            use_container_width=True,
+        ):
+            st.session_state.pop("flashcards", None)
+            st.session_state.pop("flashcard_source", None)
+            st.session_state.pop("flashcard_index", None)
+            st.session_state.pop("flashcard_revealed", None)
+            st.rerun()
 
 
 # -----------------------------------------------------------------------------
