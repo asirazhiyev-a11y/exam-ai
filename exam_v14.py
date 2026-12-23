@@ -2097,6 +2097,62 @@ if page==0:
     .stApp [class*="st-key-cover91d"] button:before{filter:hue-rotate(180deg)}
     .st-key-tip91{background:#191d36;border:1px solid #414865;border-radius:17px;padding:16px 22px}
     @media(max-width:768px){.stApp .block-container{padding-top:3.8rem!important}}
+    /* Mobile layout: only the dashboard rows that must stay horizontal. */
+    .home-streak9{float:right;padding:10px;border:1px solid #ffffff33;border-radius:30px}
+    .home-hello9{font-size:clamp(26px,3vw,42px);font-weight:800}
+    @media(max-width:768px){
+        .stApp .block-container:has(.st-key-homehead9){padding:5rem 12px 2rem!important}
+        .stApp .st-key-homehead9 [data-testid=stHorizontalBlock]{
+            display:grid!important;grid-template-columns:minmax(0,1fr) 44px;gap:8px!important;align-items:start!important
+        }
+        .stApp .st-key-homehead9 [data-testid=stHorizontalBlock]>:is([data-testid=stColumn],[data-testid=column]){
+            width:100%!important;min-width:0!important;max-width:none!important;flex:none!important
+        }
+        .stApp .st-key-homehead9 .home-greeting9{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
+        .stApp .st-key-homehead9 .home-hello9{order:0;flex:1 0 100%;font-size:clamp(23px,6vw,30px);line-height:1.2;overflow-wrap:anywhere}
+        .stApp .st-key-homehead9 .meta111{order:1;flex:1 0 100%;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+        .stApp .st-key-homehead9 .home-streak9{order:2;float:none;padding:4px 9px;font-size:12px;line-height:1.35;white-space:nowrap}
+        .stApp .st-key-homehead9 .st-key-avatar button{width:44px!important;height:44px!important;min-height:44px!important}
+        .stApp .st-key-week9{padding:8px!important;margin-top:0!important}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]{
+            display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px!important;align-items:stretch!important
+        }
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:is([data-testid=stColumn],[data-testid=column]){
+            width:100%!important;min-width:0!important;max-width:none!important;flex:none!important;grid-row:1
+        }
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:first-child{grid-row:2;grid-column:1/span 3}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:last-child{grid-row:2;grid-column:5/span 3}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(2){grid-column:1}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(3){grid-column:2}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(4){grid-column:3}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(5){grid-column:4}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(6){grid-column:5}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(7){grid-column:6}
+        .stApp .st-key-week9 [data-testid=stHorizontalBlock]>:nth-child(8){grid-column:7}
+        .stApp.stApp .st-key-week9 button{height:50px!important;min-height:44px!important;min-width:0!important;width:100%!important;padding:2px!important;border-radius:9px!important}
+        .stApp.stApp .st-key-week9 button p{font-size:12px!important;line-height:1.25!important;white-space:normal!important}
+        .stApp.stApp .st-key-week9 [data-testid=stHorizontalBlock]>:is(:first-child,:last-child) button{height:44px!important;background:#88888814!important}
+        .stApp.stApp .st-key-week9 [class*="st-key-examday"] button:after{bottom:3px;right:3px;width:5px;height:5px}
+        .stApp :is(.st-key-banner9,.st-key-plan9,.st-key-sub9,.st-key-events9,.st-key-tip91,.st-key-progressPanel){
+            padding:14px!important;min-height:0!important;border-radius:17px!important;min-width:0!important
+        }
+        .stApp :is(.st-key-banner9,.st-key-plan9,.st-key-sub9,.st-key-events9,.st-key-tip91) [data-testid=stVerticalBlock]{gap:8px!important}
+        .stApp .st-key-banner9 .lesson9{padding-top:36px;width:100%!important;margin:0;text-shadow:none}
+        .stApp .st-key-banner9:before{inset:8px 12px auto auto!important;width:78px!important;height:28px!important}
+        .stApp .st-key-banner9 .lesson9 strong{font-size:24px;margin:8px 0;line-height:1.22}
+        .stApp .st-key-plan9 .title9,.stApp .st-key-events9 .title9{font-size:20px}
+        .stApp .st-key-plan9 .ring9{width:44px;height:44px;font-size:13px}
+        .stApp .st-key-plan9 [data-testid=stCheckbox] p{font-size:15px!important}
+        .stApp .st-key-events9 [data-testid=stHorizontalBlock]{
+            display:grid!important;grid-template-columns:minmax(0,1fr) 44px;gap:6px!important;align-items:center!important
+        }
+        .stApp .st-key-events9 [data-testid=stHorizontalBlock]>:is([data-testid=stColumn],[data-testid=column]){
+            width:100%!important;min-width:0!important;max-width:none!important;flex:none!important
+        }
+        .stApp .st-key-events9 .st-key-addevent button{min-height:44px!important;padding:2px!important}
+        .stApp .st-key-progressPanel .detail{font-size:14px!important;overflow-wrap:anywhere;padding-right:0}
+        .stApp .st-key-progressPanel [data-testid=stVegaLiteChart]{max-width:100%;overflow:hidden}
+    }
     </style>""".replace("ART",art),unsafe_allow_html=True)
     now=today()
     d=state.get("selected9",now)
@@ -2108,9 +2164,10 @@ if page==0:
     while anchor-timedelta(days=streak) in dates: streak+=1
     hello="Привет"+(", "+escape(name) if name else "")+"!"
     info=" · ".join(escape(v) for v in (university,prefs.get("faculty"),major,year+" курс" if year.isdigit() else year,prefs.get("group")) if v) if state.get("show_info",True) else ""
-    left,right=st.columns([9,1])
-    left.markdown(f'<div style="float:right;padding:10px;border:1px solid #ffffff33;border-radius:30px">🔥 Серия дней · {streak}</div><div style="font-size:clamp(26px,3vw,42px);font-weight:800">{hello}</div><div class="meta111">{weekdays[now.weekday()]}, {now.day} {months[now.month-1]}　{info}</div>',unsafe_allow_html=True)
-    right.button(name[:1].upper() or "+",key="avatar",on_click=go,args=(8,))
+    with st.container(key="homehead9"):
+        left,right=st.columns([9,1])
+        left.markdown(f'<div class="home-greeting9"><div class="home-streak9">🔥 Серия дней · {streak}</div><div class="home-hello9">{hello}</div><div class="meta111">{weekdays[now.weekday()]}, {now.day} {months[now.month-1]}　{info}</div></div>',unsafe_allow_html=True)
+        right.button(name[:1].upper() or "+",key="avatar",on_click=go,args=(8,))
     if state.get("pending91"):
         auto91(next(iter(state.pending91)))
         if state.pending91: st.warning("Часть отметок ещё не сохранена. Загляни на главную после восстановления связи.")
@@ -2219,6 +2276,26 @@ if page==0:
         .stApp .st-key-sub9 .title9{font-size:18px}
         .stApp .st-key-sub9 [class*="st-key-cover91"] button:before{width:52px}
         .stApp.stApp.stApp .st-key-sub9 [class*="st-key-cover91"] button{gap:7px!important}
+        }
+        @media(max-width:768px){
+            .stApp.stApp .st-key-sub9 [data-testid=stHorizontalBlock]{
+                display:grid!important;grid-template-columns:minmax(0,1fr) 104px;align-items:center!important;gap:6px!important
+            }
+            .stApp.stApp .st-key-sub9 [class*="st-key-item112"] [data-testid=stHorizontalBlock]{
+                grid-template-columns:minmax(0,1fr) 44px 34px;gap:2px!important
+            }
+            .stApp.stApp .st-key-sub9 [data-testid=stHorizontalBlock]>:is([data-testid=stColumn],[data-testid=column]){
+                width:100%!important;min-width:0!important;max-width:none!important;flex:none!important
+            }
+            .stApp.stApp .st-key-sub9 .title9{font-size:clamp(16px,4.6vw,20px);line-height:1.25;text-align:left;margin:0;overflow-wrap:anywhere}
+            .stApp.stApp.stApp .st-key-sub9 .st-key-addsub button{min-height:44px!important;padding:3px!important}
+            .stApp.stApp.stApp .st-key-sub9 .st-key-addsub button p{font-size:12px!important;white-space:nowrap}
+            .stApp.stApp.stApp .st-key-sub9 [class*="st-key-cover91"] button{min-height:52px!important;width:100%!important;padding:3px!important;gap:7px!important}
+            .stApp.stApp .st-key-sub9 [class*="st-key-cover91"] button:before{width:42px!important}
+            .stApp.stApp .st-key-sub9 [class*="st-key-cover91"] button strong{font-size:14px!important;overflow-wrap:anywhere}
+            .stApp.stApp .st-key-sub9 [class*="st-key-cover91"] button p{font-size:12px!important}
+            .stApp.stApp.stApp .st-key-sub9 :is([class*="st-key-edit112"],[class*="st-key-next112"]) button{min-height:44px!important;min-width:0!important;padding:2px!important}
+            .stApp.stApp .st-key-sub9 [class*="st-key-item112"]{padding-bottom:5px}
         }
         </style>""".replace("SUBTEXT",accent if light else "var(--tint11)").replace("MAINTEXT","#19243f" if light else "#f7f8ff").replace("EDGE","#dbe1ef" if light else "#384462"),unsafe_allow_html=True)
         a,b=st.columns([4,1])
