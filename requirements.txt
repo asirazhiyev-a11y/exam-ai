@@ -1,6 +1,9 @@
-streamlit>=1.37.0
+streamlit>=1.50,<2
+supabase>=2.15,<3
 google-genai
 pypdf
-python-docx
 python-dotenv
 reportlab
+pandas
+altair>=5
+graphviz
