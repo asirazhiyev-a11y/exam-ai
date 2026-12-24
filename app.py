@@ -23,7 +23,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 # Streamlit page configuration must be the first Streamlit command.
 st.set_page_config(
-    page_title="EXAM.AI · Портал v14",
+    page_title="EXAM.AI · Портал v15",
     page_icon="🎓",
     layout="wide",
 )
@@ -976,7 +976,8 @@ def import_telegram_results():
         return
     try:
         import exam_bot as tg
-        queued = tg.pending_quiz_results(account)
+        is_local = urlparse(getattr(st.context,"url","") or "").hostname in ("localhost","127.0.0.1")
+        queued = tg.pending_quiz_results(account) if is_local else []
         for result in queued:
             score, entry = result["score"], result["session"]
             if score["owner"] != account or entry["owner"] != account or score["id"] != entry["id"]:
@@ -986,12 +987,13 @@ def import_telegram_results():
             cloud.table("exam_scores").upsert(score,on_conflict="id",ignore_duplicates=True).execute()
             state["telegram_scores_refresh"] = True
             tg.acknowledge_quiz_result(account,score["id"])
-        if state.get("telegram_scores_refresh"):
+        if state.get("telegram_scores_refresh") or time.monotonic()-state.get("telegram_scores_checked",-60)>=8:
             scores=cloud.table("exam_scores").select("id,study_day,material,mode,score").eq("owner",account).order("created_at",desc=True).limit(500).execute().data
             ids={x["id"] for x in scores}
             rows=list(reversed(scores))+[x for x in state.get("pending",[]) if x["id"] not in ids and x["owner"]==account]
             state["attempts"]=[(date.fromisoformat(x["study_day"]),x["material"],x["mode"],x["score"]) for x in rows]
             state.pop("telegram_scores_refresh",None)
+            state["telegram_scores_checked"]=time.monotonic()
         if queued:
             st.toast("Результаты Telegram синхронизированы",icon="✅")
     except Exception as exc:
@@ -1711,22 +1713,22 @@ if page==9:
     st.subheader("Telegram")
     import exam_bot as tg
     try:
-        if tg.linked(account):
-            st.success("Telegram подключён. Открой или обнови портал на этом компьютере для синхронизации результатов и расписания.")
+        if tg.site_linked(cloud):
+            st.success("Telegram подключён к облаку EXAM.AI. Расписание и результаты синхронизируются через Supabase.")
             if st.button("Отключить Telegram"):
-                tg.unlink(account)
+                tg.site_unlink(cloud)
                 st.rerun()
         else:
             st.caption("Отправь /link своему боту в личном чате. Подключение разрешает отправку названий экзаменов, дат и заданий в этот чат и перенос результатов тестов в твой аккаунт. Напоминания с 09:00 по времени Казахстана.")
             with st.form("link14",clear_on_submit=True):
                 code14=st.text_input("Одноразовый код из Telegram",type="password",max_chars=32)
                 if st.form_submit_button("Подключить Telegram"):
-                    if tg.connect(account,code14):
+                    if tg.site_connect(cloud,code14):
                         go(0)
                         st.rerun()
                     st.error("Код не подходит или истёк. Получи новый через /link.")
-    except (OSError,tg.sqlite3.Error):
-        st.error("Локальная база бота недоступна.")
+    except Exception:
+        st.error("Облачная привязка Telegram недоступна. Проверь SQL миграцию и подключение к Supabase.")
     st.divider()
     st.subheader("Оформление")
     mode=st.radio("Режим",["Тёмный","Светлый"],index=int(light),horizontal=True)
@@ -1785,13 +1787,6 @@ def write9(slot,data):
     except Exception:
         st.error("Изменения не сохранены. Проверь подключение и planner_v9.sql.")
         return
-    if slot.startswith(("exam:","done13:","schedule13")):
-        import exam_bot as tg
-        try:
-            if tg.linked(account):
-                tg.sync(account,{r["slot"]:r["data"] for r in entries10(planner,"slot,data","slot")})
-        except Exception:
-            st.warning("Обнови главную страницу для синхронизации с Telegram.")
     st.rerun()
 
 @st.dialog("Предмет и материалы")
@@ -2192,12 +2187,6 @@ if page==0:
             if c.button(label,key=f"{dot or 'weekday'}{i}",type="primary" if day==d else "secondary",use_container_width=True):
                 state.selected9=day
                 st.rerun()
-    if ready:
-        import exam_bot as tg
-        try:
-            if tg.linked(account): tg.sync(account,data)
-        except (OSError,tg.sqlite3.Error):
-            st.warning("Не удалось обновить Telegram.")
     current13=data.get("schedule13",{})
     tasks13=[(i,t) for i,t in enumerate(current13.get("tasks",[])) if t["day"]==str(d)]
     if tasks13:

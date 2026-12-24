@@ -1,4 +1,4 @@
-"""Local Telegram companion for EXAM.AI. Keep the database and token private."""
+"""EXAM.AI cloud Telegram companion. Keep bot token and bridge secret private."""
 import datetime as dt
 import hashlib
 import json
@@ -24,6 +24,8 @@ def db():
         create table if not exists links(owner text primary key, chat integer unique, snapshot text, sent text);
         create table if not exists quiz_outbox(id text primary key, owner text not null, payload text not null);
         create index if not exists quiz_outbox_owner on quiz_outbox(owner);
+        create table if not exists cloud_quiz_outbox(id text primary key, chat integer not null, payload text not null);
+        create table if not exists cloud_quiz_recovery(id text primary key, chat integer not null, payload text not null);
         """)
         with c:
             c.execute("begin immediate")
@@ -32,64 +34,89 @@ def db():
     finally:
         c.close()
 
-def digest(code):
-    return hashlib.sha256(code.strip().encode()).hexdigest()
+class BridgeError(RuntimeError):
+    pass
+
+def rpc(function, **params):
+    import requests
+    url=os.getenv("SUPABASE_URL","").strip().rstrip("/")
+    key=os.getenv("SUPABASE_PUBLISHABLE_KEY","").strip()
+    secret=os.getenv("BOT_BRIDGE_SECRET","").strip()
+    if not url.startswith("https://") or not key or len(secret)!=64:
+        raise BridgeError("Missing bridge configuration")
+    try:
+        response=requests.post(url+"/rest/v1/rpc/"+function,
+            headers={"apikey":key,"Content-Type":"application/json"},
+            json=dict(p_secret=secret,**params),timeout=(8,20))
+        if not response.ok:
+            raise BridgeError("Supabase HTTP "+str(response.status_code))
+        return response.json()
+    except (requests.RequestException,ValueError) as exc:
+        raise BridgeError("Supabase connection error") from None
+
+def bridge(action, chat=None, code=None, link=None):
+    return rpc("exam_tg_bot",p_action=action,p_chat=chat,p_code=code,p_link=link)
+
+def site_linked(client):
+    return bool(client.rpc("exam_tg_site",{"p_action":"status","p_code":None}).execute().data["linked"])
+
+def site_connect(client,code):
+    return bool(client.rpc("exam_tg_site",{"p_action":"link","p_code":code.strip()}).execute().data["linked"])
+
+def site_unlink(client):
+    client.rpc("exam_tg_site",{"p_action":"unlink","p_code":None}).execute()
 
 def issue(chat):
     code=secrets.token_hex(10)
+    return code if bridge("issue",chat,code)["issued"] else None
+
+def snapshot(rows):
+    exams=sorted((v["day"],v["title"]) for k,v in rows.items()
+        if k.startswith("exam:") and isinstance(v,dict) and isinstance(v.get("day"),str) and isinstance(v.get("title"),str))
+    plan=rows.get("schedule13") or {}
+    tasks=[(t["day"],t["title"],t["minutes"],t["task"][:240])
+        for i,t in enumerate(plan.get("tasks") or [])
+        if not rows.get("done13:"+str(plan.get("id"))+":"+str(i))]
+    return json.dumps(dict(subjects=sorted({v["title"] for k,v in rows.items()
+        if k.startswith("sub:") and isinstance(v,dict) and isinstance(v.get("title"),str)},key=str.casefold),
+        exams=exams,tasks=tasks,stamp=dt.datetime.now(TZ).strftime("%d.%m %H:%M")),ensure_ascii=False)
+
+def fetch_chat(chat):
+    row=bridge("get",chat)
+    return (row["link_id"],snapshot(row.get("rows") or {})) if row.get("linked") else None
+
+def queue_cloud_result(chat,link,attempt_id,subject,questions,answers):
+    items=[dict(question=q["question"],options=q["options"],correct_answer=q["correct"],
+        explanation=q["explanation"],topic=q.get("topic","")) for q in questions]
+    params=dict(p_chat=chat,p_link=link,p_attempt=attempt_id,p_subject=subject,p_questions=items,
+        p_answers={str(i+1):q["options"][a] for i,(q,a) in enumerate(zip(questions,answers))})
     with db() as c:
-        if c.execute("select 1 from links where chat=?",(chat,)).fetchone():return None
-        c.execute("insert or replace into codes values(?,?,?)",(chat,digest(code),time.time()+600))
-    return code
+        c.execute("insert or ignore into cloud_quiz_outbox values(?,?,?)",
+            (attempt_id,chat,json.dumps(params,ensure_ascii=False)))
 
-def connect(owner,code):
+def flush_cloud_results(send=None,attempt=None):
     with db() as c:
-        row=c.execute("select chat from codes where digest=?",(digest(code),)).fetchone()
-        if not row or c.execute("select 1 from links where owner=? or chat=?",(owner,row[0])).fetchone():return False
-        c.execute("insert into links values(?,?,?,?)",(owner,row[0],"",""))
-        c.execute("delete from codes where chat=?",row)
-        return True
-
-def linked(owner):
-    with db() as c:return bool(c.execute("select 1 from links where owner=?",(owner,)).fetchone())
-
-def unlink(owner):
-    with db() as c:c.execute("delete from links where owner=?",(owner,))
-
-def sync(owner,rows):
-    exams=sorted((v["day"],v["title"]) for k,v in rows.items() if k.startswith("exam:"))
-    plan=rows.get("schedule13",{})
-    tasks=[(t["day"],t["title"],t["minutes"],t["task"][:240]) for i,t in enumerate(plan.get("tasks",[]))
-           if not rows.get("done13:"+plan["id"]+":"+str(i))]
-    snap=json.dumps(dict(subjects=sorted({v["title"] for k,v in rows.items() if k.startswith("sub:")},key=str.casefold),exams=exams,tasks=tasks,stamp=dt.datetime.now(TZ).strftime("%d.%m %H:%M")),ensure_ascii=False)
-    with db() as c:c.execute("update links set snapshot=? where owner=?",(snap,owner))
-
-def save_quiz_result(chat, owner, attempt_id, subject, questions, answers):
-    """Queue a completed attempt under its verified owner; never store cloud credentials."""
-    if len(questions) != 10 or len(answers) != len(questions):
-        raise ValueError("Incomplete quiz")
-    items = [dict(question=q["question"], options=q["options"],
-                  correct_answer=q["correct"], explanation=q["explanation"],
-                  topic=q.get("topic", "")) for q in questions]
-    given = {str(i+1): q["options"][a] for i, (q,a) in enumerate(zip(questions,answers))}
-    score = sum(a == q["correct"] for q,a in zip(questions,answers))
-    title = subject[:485] + " · Telegram"
-    now = dt.datetime.now(TZ)
-    result = dict(
-        score=dict(id=attempt_id, owner=owner, study_day=now.date().isoformat(),
-                   material=title, mode="Тест", score=round(score*100/len(items))),
-        session=dict(id=attempt_id, owner=owner, kind="quiz", title=title,
-                     source_key=None, payload=dict(items=items, settings=dict(
-                         question_count=len(items), difficulty="Средний", quiz_type="Один правильный ответ",
-                         source="telegram"), demo=False),
-                     answers=given, position=len(items), grade=round(score*100/len(items)),
-                     revision=0))
-    with db() as c:
-        if not c.execute("select 1 from links where owner=? and chat=?", (owner,chat)).fetchone():
-            return False
-        c.execute("insert or ignore into quiz_outbox values(?,?,?)",
-                  (attempt_id,owner,json.dumps(result,ensure_ascii=False)))
-    return True
+        rows=c.execute("select id,chat,payload from cloud_quiz_outbox where id=?",(attempt,)).fetchall() if attempt else c.execute("select id,chat,payload from cloud_quiz_outbox order by rowid limit 30").fetchall()
+    confirmed=False
+    for uid,chat,payload in rows:
+        try:
+            result=rpc("exam_tg_result",**json.loads(payload))
+        except BridgeError as exc:
+            print("Quiz sync:",str(exc),flush=True)
+            break
+        if not result.get("ok"):
+            # A revoked link cannot save into a newly linked account. Retain
+            # the local copy separately so it cannot block later attempts.
+            if result.get("reason")=="link_changed":
+                with db() as c:
+                    c.execute("insert or ignore into cloud_quiz_recovery values(?,?,?)",(uid,chat,payload))
+                    c.execute("delete from cloud_quiz_outbox where id=?",(uid,))
+            continue
+        with db() as c:
+            c.execute("delete from cloud_quiz_outbox where id=?",(uid,))
+        confirmed=True
+        if send:send(chat,"✅ Результат синхронизирован с EXAM.AI.")
+    return confirmed
 
 def pending_quiz_results(owner):
     with db() as c:
@@ -127,44 +154,42 @@ def reply(chat,text):
     text = BUTTONS.get(text.strip(), text)
     cmd=(text.strip().split() or [""])[0].split("@")[0].lower()
     if cmd=="/profile":
-        with db() as c:
-            row=c.execute("select snapshot from links where chat=?",(chat,)).fetchone()
-        return "👤 Аккаунт подключён." if row else "👤 Аккаунт не подключён. Нажми «Подключить аккаунт»."
+        row=bridge("status",chat)
+        return "👤 Аккаунт подключён к облаку EXAM.AI." if row.get("linked") else "👤 Аккаунт не подключён. Нажми «Подключить аккаунт»."
     if cmd=="/site":
         return "🌐 EXAM.AI: https://exam-ai-67.streamlit.app"
     if cmd=="/stop":
-        with db() as c:
-            c.execute("delete from codes where chat=?",(chat,))
-            c.execute("delete from links where chat=?",(chat,))
-        return "Связь отключена. Локальная копия расписания удалена. Завершённые тесты остаются у исходного аккаунта до синхронизации."
+        bridge("unlink",chat)
+        return "Связь отключена. Сохранённые результаты остались в исходном аккаунте."
     if cmd in ("/link","/start"):
         code=issue(chat)
         if not code:return "Уже подключено.\n"+HELP
         return "Введи код на сайте EXAM.AI в разделе Настройки → Telegram. Код действует 10 минут. Никому его не передавай.\n\n"+code
     if cmd not in ("/today","/exams","/subjects"):return HELP
-    with db() as c:r=c.execute("select snapshot from links where chat=?",(chat,)).fetchone()
+    r=fetch_chat(chat)
     if not r:return "Подключи портал через /link"
-    if not r[0]:return "Открой главную страницу сайта для синхронизации."
+    if not r[1]:return "Нет данных в облаке."
     if cmd=="/subjects":
-        snapshot=json.loads(r[0])
+        snapshot=json.loads(r[1])
         if "subjects" not in snapshot:return "Открой главную страницу EXAM.AI для обновления списка предметов."
         subjects=snapshot["subjects"]
         if not subjects:return "📚 Пока нет предметов. Добавь их на сайте EXAM.AI."
         body="\n".join(f"{i}. {title}" for i,title in enumerate(subjects,1))
         return "📚 Мои предметы · "+str(len(subjects))+"\n\n"+body[:3000]+("…" if len(body)>3000 else "")+"\n\nДанные на "+snapshot["stamp"]+" (UTC+5)"
-    return render(r[0],dt.datetime.now(TZ).date(),cmd)
+    return render(r[1],dt.datetime.now(TZ).date(),cmd)
 
 def daily(send,now):
     if not 9<=now.hour<21:return
-    day=now.date()
-    with db() as c:rows=c.execute("select owner,chat,snapshot from links where sent<>? and snapshot<>''",(str(day),)).fetchall()
-    for owner,chat,snap in rows:
-        msg=render(snap,day,"daily")
-        if not msg:continue
-        with db() as c:
-            if not c.execute("select 1 from links where owner=? and chat=? and snapshot=?",(owner,chat,snap)).fetchone():continue
-        if send(chat,msg):
-            with db() as c:c.execute("update links set sent=? where owner=? and chat=?",(str(day),owner,chat))
+    for link in bridge("daily"):
+        chat=link["chat"]
+        try:
+            row=fetch_chat(chat)
+            if not row or row[0]!=link["link_id"]:continue
+            msg=render(row[1],now.date(),"daily")
+            if msg and bridge("status",chat).get("link_id")==row[0] and send(chat,msg):
+                bridge("sent",chat,link=row[0])
+        except BridgeError as exc:
+            print("Daily cloud:",str(exc),flush=True)
 
 def quiz_questions(subject):
     from google import genai
@@ -196,12 +221,19 @@ def main():
     load_dotenv(Path(__file__).with_name(".env"))
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
     if not token:raise SystemExit("Добавь TELEGRAM_BOT_TOKEN в .env рядом с exam_bot.py")
+    try:
+        if not bridge("ping").get("ok"):raise BridgeError("Bridge unavailable")
+    except BridgeError as exc:
+        raise SystemExit("Облачный мост недоступен: "+str(exc)) from None
+    print("Supabase Telegram Bridge: OK",flush=True)
     def api(method,**params):
         try:
             r=requests.post("https://api.telegram.org/bot"+token+"/"+method,json=params,timeout=(8,35))
             data=r.json()
             if data.get("ok"):return data["result"]
-            print("Telegram",method,r.status_code)
+            print("Telegram",method,r.status_code,flush=True)
+            if method=="getUpdates" and r.status_code==409:
+                raise SystemExit("Другой экземпляр бота уже запущен. Останови его.")
         except (requests.RequestException,ValueError):print("Нет связи с Telegram")
         return None
     def send(chat,msg):return bool(api("sendMessage",chat_id=chat,text=msg,reply_markup=MENU))
@@ -213,12 +245,12 @@ def main():
         api('sendMessage',chat_id=chat,text=body,reply_markup=keys)
     def start_quiz(chat):
         sessions.pop(chat,None)
-        with db() as c: row=c.execute('select owner,snapshot from links where chat=?',(chat,)).fetchone()
+        row=fetch_chat(chat)
         if not row or not row[1]: return send(chat,'Сначала подключи аккаунт и синхронизируй сайт.')
         subjects=json.loads(row[1]).get('subjects',[])[:50]
-        if not subjects:return send(chat,'Добавь предметы на сайте и обнови главную страницу.')
+        if not subjects:return send(chat,'Добавь предметы на сайте, затем снова открой тест.')
         nonce=secrets.token_hex(5)
-        sessions[chat]={'nonce':nonce,'subjects':subjects,'owner':row[0]}
+        sessions[chat]={'nonce':nonce,'subjects':subjects,'link':row[0]}
         api('sendMessage',chat_id=chat,text='Выбери предмет для быстрого теста (10 вопросов).',reply_markup={'inline_keyboard':[[{'text':title[:60],'callback_data':f's:{nonce}:{i}'}] for i,title in enumerate(subjects)]})
     def callback(cb):
         chat=cb.get('message',{}).get('chat',{})
@@ -226,8 +258,8 @@ def main():
         if chat.get('type')!='private' or cb.get('from',{}).get('id')!=cid:return
         api('answerCallbackQuery',callback_query_id=cb['id'])
         if not state or len(parts)<3 or parts[1]!=state['nonce']:return
-        with db() as c: row=c.execute('select owner from links where chat=?',(cid,)).fetchone()
-        if not row or row[0]!=state['owner']:
+        row=bridge("status",cid)
+        if not row.get("linked") or row.get("link_id")!=state["link"]:
             sessions.pop(cid,None);return send(cid,'Аккаунт отключён.')
         if parts[0]=='s' and len(parts)==3 and 'questions' not in state:
             if not parts[2].isdigit() or int(parts[2])>=len(state['subjects']):return
@@ -236,7 +268,7 @@ def main():
             try: qs=quiz_questions(subject)
             except Exception as exc:
                 detail=str(exc)
-                for name in ('GEMINI_API_KEY','TELEGRAM_BOT_TOKEN'):
+                for name in ('GEMINI_API_KEY','TELEGRAM_BOT_TOKEN','BOT_BRIDGE_SECRET'):
                     secret=os.getenv(name,'').strip()
                     if secret: detail=detail.replace(secret,'[REDACTED]')
                 print('Quiz generation:',type(exc).__name__,detail,flush=True)
@@ -255,12 +287,14 @@ def main():
             if state['index']==10:
                 score=state['score']
                 try:
-                    saved=save_quiz_result(cid,state['owner'],state['attempt_id'],state['subject'],state['questions'],state['answers'])
+                    queue_cloud_result(cid,state['link'],state['attempt_id'],state['subject'],state['questions'],state['answers'])
+                    saved=True
+                    confirmed=flush_cloud_results(attempt=state['attempt_id'])
                 except (OSError,sqlite3.Error,ValueError) as exc:
                     print('Quiz save:',type(exc).__name__,flush=True)
                     saved=False
                 sessions.pop(cid,None)
-                status='💾 Результат сохранён на компьютере. Открой или обнови EXAM.AI, чтобы перенести его в историю и статистику.' if saved else '⚠️ Результат не удалось сохранить для синхронизации.'
+                status=('✅ Результат сохранён в Supabase. Обнови EXAM.AI.' if confirmed else '💾 Результат сохранён в очереди. Бот повторит синхронизацию.') if saved else '⚠️ Результат не удалось сохранить для синхронизации.'
                 send(cid,f'🏁 Тест завершён!\nРезультат: {score}/10 ({score*10}%)\n\n'+status)
             else:question(cid,state)
     me=api("getMe")
@@ -277,20 +311,32 @@ def main():
         if updates is None:time.sleep(5)
         for u in updates or []:
             if "callback_query" in u:
-                callback(u["callback_query"])
+                try:callback(u["callback_query"])
+                except BridgeError as exc:
+                    print("Cloud callback:",str(exc),flush=True)
+                    cid=u["callback_query"].get("message",{}).get("chat",{}).get("id")
+                    if cid:send(cid,"Облако временно недоступно. Попробуй ещё раз.")
                 offset=u["update_id"]+1
                 continue
             m=u.get("message",{})
             chat=m.get("chat",{})
             if chat.get("type")=="private" and m.get("from",{}).get("id")==chat.get("id") and m.get("text"):
-                if m["text"].strip() in ("/quiz","📝 Пройти тест"):
-                    start_quiz(chat["id"])
-                else:
-                    if m["text"].strip() in ("/stop","/start"):sessions.pop(chat["id"],None)
-                    send(chat["id"],reply(chat["id"],m["text"]))
+                try:
+                    if m["text"].strip() in ("/quiz","📝 Пройти тест"):
+                        start_quiz(chat["id"])
+                    else:
+                        if m["text"].strip() in ("/stop","/start"):sessions.pop(chat["id"],None)
+                        send(chat["id"],reply(chat["id"],m["text"]))
+                except BridgeError as exc:
+                    print("Cloud message:",str(exc),flush=True)
+                    send(chat["id"],"Облако временно недоступно. Попробуй ещё раз.")
             offset=u["update_id"]+1
         if time.monotonic()>=check:
-            daily(send,dt.datetime.now(TZ))
+            try:
+                flush_cloud_results(send=send)
+                daily(send,dt.datetime.now(TZ))
+            except (BridgeError,OSError,sqlite3.Error) as exc:
+                print("Cloud maintenance:",type(exc).__name__,flush=True)
             check=time.monotonic()+60
 
 if __name__=="__main__":
